@@ -1,0 +1,98 @@
+name: Compila Amperfy Ruby (IPA Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Xcode 26 - IPA unsigned
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Scarica il kit Ruby dal repository
+        uses: actions/checkout@v4
+
+      - name: Verifica Xcode e Python
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          python3 --version
+          case "$(xcodebuild -version | head -1)" in
+            "Xcode 26"*) echo "Versione Xcode compatibile" ;;
+            *) echo "ERRORE: il progetto richiede Xcode 26. Verificare immagine macos-26." >&2; exit 1 ;;
+          esac
+
+      - name: Scarica Amperfy dal repository originale
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/BLeeEZ/amperfy.git upstream
+          git -C upstream checkout --quiet dd74c681e812caa73802b6092f4b786b1bb38b3c
+          git -C upstream submodule update --init --recursive
+
+      - name: Applica Ruby Edition e disabilita entitlement non supportati
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 apply_ruby.py upstream
+          # CarPlay/Siri richiedono privilegi Apple speciali non presenti in un account gratuito.
+          # Il tema non richiede tali privilegi; rimuoverli solo nella build Ruby.
+          cat > upstream/Amperfy/Amperfy.entitlements <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict/></plist>
+          PLIST
+          plutil -lint upstream/Amperfy/Amperfy.entitlements
+
+      - name: Compila versione iPhone senza firma Apple
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd upstream
+          xcodebuild \
+            -project Amperfy.xcodeproj \
+            -scheme Amperfy \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/ruby-derived" \
+            -resultBundlePath "$RUNNER_TEMP/AmperfyRuby.xcresult" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            'CODE_SIGN_IDENTITY=' \
+            build
+
+      - name: Prepara l'IPA unsigned per Sideloadly
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/ruby-derived/Build/Products/Release-iphoneos/Amperfy.app"
+          test -d "$APP" || { echo "Non è stata prodotta Amperfy.app" >&2; exit 1; }
+          test -f "$APP/Info.plist" || { echo "Manca Info.plist" >&2; exit 1; }
+          mkdir -p dist/Payload
+          ditto "$APP" dist/Payload/Amperfy.app
+          # Non inserire vecchie firme/profili; Sideloadly firmerà su Windows.
+          find dist/Payload -name _CodeSignature -type d -prune -exec rm -rf {} +
+          find dist/Payload -name embedded.mobileprovision -type f -delete
+          (
+            cd dist
+            zip -q -r Amperfy-Ruby-unsigned.ipa Payload
+          )
+          test -s dist/Amperfy-Ruby-unsigned.ipa
+          unzip -tq dist/Amperfy-Ruby-unsigned.ipa | tail -1
+          shasum -a 256 dist/Amperfy-Ruby-unsigned.ipa
+
+      - name: Salva l'IPA scaricabile dalla scheda Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amperfy-Ruby-unsigned
+          path: dist/Amperfy-Ruby-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,5 @@
+Amperfy Ruby Edition customization overlay, 2026
+SPDX-License-Identifier: GPL-3.0-or-later
+
+This package contains an independently created icon and scripts to customize the GPLv3-licensed open-source Amperfy client. The original source is separately retrieved from https://github.com/BLeeEZ/amperfy and remains copyrighted by its original contributors.
+GNU GPLv3 full license: https://www.gnu.org/licenses/gpl-3.0.html
