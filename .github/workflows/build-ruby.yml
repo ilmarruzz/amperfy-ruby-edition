@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-ios:
     name: Xcode 26 - IPA unsigned
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - name: Scarica il kit Ruby dal repository
